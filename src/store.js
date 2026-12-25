@@ -1,5 +1,6 @@
 // Conversations and opt-outs. Kept in memory, saved to Postgres if DATABASE_URL is set, else to a file.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { log } from './pii.js';
 
 export class Store {
   constructor({ databaseUrl = '', file = null } = {}) {
@@ -14,6 +15,8 @@ export class Store {
     if (this.databaseUrl) {
       const { default: pg } = await import('pg');
       this.db = new pg.Pool({ connectionString: this.databaseUrl });
+      // Hosted Postgres drops idle connections; without a listener that would crash the process.
+      this.db.on('error', (error) => log('db.connection_lost', { reason: error.message }));
       await this.db.query('CREATE TABLE IF NOT EXISTS docs (id text PRIMARY KEY, body jsonb NOT NULL)');
       saved = (await this.db.query('SELECT id, body FROM docs')).rows;
     } else if (this.file) {
@@ -45,7 +48,10 @@ export class Store {
         ...[...this.optOuts].map((hash) => ({ id: `optout:${hash}`, body: {} })),
       ];
       await mkdir(new URL('.', this.file), { recursive: true });
-      await writeFile(this.file, JSON.stringify(all));
+      // Write a copy then rename, so a crash cannot leave a half-written file.
+      const draft = new URL(`${this.file.href}.tmp`);
+      await writeFile(draft, JSON.stringify(all));
+      await rename(draft, this.file);
     }
   }
 

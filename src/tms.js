@@ -13,6 +13,7 @@ export class TmsError extends Error {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Sliding window: at most `limit` requests in any `windowMs`.
+// Background work (polling) leaves a few slots free so that live chats are not kept waiting.
 export class RateLimiter {
   constructor(limit, windowMs = 60_000) {
     this.limit = limit;
@@ -20,15 +21,16 @@ export class RateLimiter {
     this.sent = [];
   }
 
-  async take() {
+  async take(background = false) {
+    const limit = background ? Math.max(1, this.limit - 8) : this.limit;
     for (;;) {
       const now = Date.now();
       this.sent = this.sent.filter((t) => now - t < this.windowMs);
-      if (this.sent.length < this.limit) {
+      if (this.sent.length < limit) {
         this.sent.push(now);
         return;
       }
-      await wait(this.sent[0] + this.windowMs - now + 5);
+      await wait(this.sent[this.sent.length - limit] + this.windowMs - now + 5);
     }
   }
 }
@@ -49,10 +51,10 @@ export class TmsClient {
     this.limiter = new RateLimiter(rpm);
   }
 
-  async request(method, path, { body, key } = {}) {
+  async request(method, path, { body, key, background = false } = {}) {
     let lastError;
     for (let attempt = 0; attempt < this.attempts; attempt++) {
-      await this.limiter.take();
+      await this.limiter.take(background);
       let delay = Math.min(this.backoffMs * 2 ** attempt, 5000) * (0.5 + Math.random() / 2);
       try {
         const response = await fetch(this.baseUrl + path, {
@@ -81,18 +83,19 @@ export class TmsClient {
     throw lastError;
   }
 
-  async listNdr({ status = 'open', maxPages = 100, perPage = 50 } = {}) {
+  // Reads every page (the sandbox caps a page at 50 and does not sort by time).
+  async listNdr({ status = 'open', maxPages = 1000, perPage = 50, background = false } = {}) {
     const events = [];
     for (let page = 1, count = 0; page && count < maxPages; count++) {
-      const result = await this.request('GET', `/v1/ndr?status=${status}&page=${page}&per_page=${perPage}`);
+      const result = await this.request('GET', `/v1/ndr?status=${status}&page=${page}&per_page=${perPage}`, { background });
       events.push(...result.data);
       page = result.next_page;
     }
     return events;
   }
 
-  async getNdr(awb) {
-    const result = await this.request('GET', `/v1/ndr?awb=${encodeURIComponent(awb)}`);
+  async getNdr(awb, options) {
+    const result = await this.request('GET', `/v1/ndr?awb=${encodeURIComponent(awb)}`, options);
     return result.data[0] || null;
   }
 

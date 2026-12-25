@@ -1,105 +1,99 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NDR ops console</title>
-<style>
-body{margin:0;font-family:system-ui,sans-serif;color:#1c2330;background:#f5f6f8}
-header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:#fff;border-bottom:1px solid #ddd}
-h1{font-size:18px;margin:0 auto 0 0}
-#metrics{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px}
-.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px 14px;min-width:110px}
-.card b{display:block;font-size:20px}
-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:0 16px 16px}
-@media(max-width:800px){main{grid-template-columns:1fr}}
-section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;overflow:auto;max-height:70vh}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{text-align:left;padding:6px;border-bottom:1px solid #eee}
-tbody tr{cursor:pointer} tbody tr:hover{background:#eef3ff}
-.row{padding:6px 0;border-bottom:1px solid #eee;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
-select,button,input{padding:6px 10px;border-radius:6px;border:1px solid #bbb;background:#fff}
-</style>
-<header>
-  <h1>NDR ops console</h1>
-  <select id="status" aria-label="Status filter"></select>
-  <select id="reason" aria-label="Reason filter"></select>
-  <select id="demoReason" aria-label="Demo reason"></select>
-  <select id="demoLanguage" aria-label="Demo language"><option>en</option><option>hinglish</option><option>hi</option><option>ta</option></select>
-  <button id="demo">New test NDR</button>
-  <button id="sweep">Run reminders</button>
-</header>
-<div id="metrics"></div>
-<main>
-  <section><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Status</th></tr></thead><tbody id="list"></tbody></table></section>
-  <section id="detail">Select a conversation.</section>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NDR Rescue · Ops console</title>
+<link rel="stylesheet" href="/app.css">
+
+<main class="login" id="login" hidden>
+  <form class="glass" id="loginForm">
+    <h1>NDR Rescue</h1>
+    <p class="muted">Ops console for failed deliveries.</p>
+    <label>Ops password <input type="password" id="password" autocomplete="current-password" required></label>
+    <p class="notice bad" id="loginError" role="alert" hidden></p>
+    <button class="primary">Sign in</button>
+  </form>
 </main>
-<script>
-const $ = (id) => document.getElementById(id);
-const REASONS = ['CUSTOMER_NOT_REACHABLE','ADDRESS_ISSUE','FUTURE_DELIVERY_REQUESTED','CUSTOMER_REFUSED','COD_NOT_READY'];
-const STATUSES = ['awaiting_reply','awaiting_confirm','resolved','rto','handoff','no_reply','closed','opted_out'];
-const option = (value, label = value) => new Option(label, value);
-$('status').append(option('', 'All statuses'), ...STATUSES.map(s => option(s)));
-$('reason').append(option('', 'All reasons'), ...REASONS.map(s => option(s)));
-$('demoReason').append(...REASONS.map(s => option(s)));
-let password = sessionStorage.getItem('ops') || '';
-let selected = null;
 
-async function api(path, body) {
-  const res = await fetch('/api/ops/' + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'x-ops-password': password, 'content-type': 'application/json' },
-    body: body && JSON.stringify(body),
-  });
-  if (res.status === 401) {
-    password = prompt('Ops password') || '';
-    sessionStorage.setItem('ops', password);
-    throw new Error('login');
-  }
-  const data = await res.json();
-  if (!res.ok) alert(data.error);
-  return data;
-}
+<div class="app" id="app" hidden>
+  <header class="top glass">
+    <h1>NDR Rescue · Ops console</h1>
+    <button id="viewQueue" aria-pressed="true">Chats</button>
+    <button id="viewBrands" aria-pressed="false">Brand settings</button>
+    <button id="theme">Light / dark</button>
+    <button id="logout">Sign out</button>
+  </header>
+  <p class="notice bad" id="error" role="alert" hidden></p>
 
-// textContent everywhere: customer text must never be treated as HTML.
-const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '', ...props });
+  <div id="queue">
+    <section class="metrics glass" id="metrics" aria-label="Metrics"></section>
+    <details class="breakdown glass">
+      <summary>Breakdown by reason and language</summary>
+      <div class="tables" id="breakdown"></div>
+    </details>
+    <p></p>
+    <div class="layout">
+      <aside class="side glass" aria-label="Filters and tools">
+        <div class="row-actions">
+          <button id="showAttention" aria-pressed="true">Needs attention</button>
+          <button id="showAll" aria-pressed="false">All chats</button>
+        </div>
+        <label>Search AWB <input id="search" type="search" placeholder="DLV…"></label>
+        <label>Status <select id="status"></select></label>
+        <label>Reason <select id="reason"></select></label>
+        <label>Brand <select id="brand"></select></label>
+        <label>Language <select id="language"></select></label>
+        <section class="tools solid" aria-labelledby="toolsTitle">
+          <h2 id="toolsTitle">Test tools (sandbox)</h2>
+          <label>Failure reason <select id="demoReason"></select></label>
+          <label>Customer language <select id="demoLanguage"></select></label>
+          <button class="primary" id="demo">New test NDR</button>
+          <button id="sweep">Run reminders now</button>
+        </section>
+      </aside>
+      <section class="list solid" aria-label="Chats">
+        <table>
+          <thead><tr><th>Shipment</th><th>Status</th><th>Waiting</th><th>Last message</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="empty">Loading…</p>
+      </section>
+      <section class="detail glass" id="detail" aria-label="Chat detail">
+        <p class="empty" id="placeholder">Select a chat to see it here.</p>
+        <div id="chat" hidden>
+          <div class="row-actions"><h3 id="title"></h3><span id="badge" class="badge"></span><button class="close" id="close">Close</button></div>
+          <p class="muted small" id="sub"></p>
+          <p class="notice" id="why" hidden></p>
+          <p class="notice bad" id="takeover" hidden>You have taken over. The agent is silent in this chat until you release it.</p>
+          <div class="row-actions">
+            <button id="toggle"></button>
+            <button id="handled">Mark handled</button>
+            <a class="button" id="open" target="_blank" rel="noopener">Open customer chat</a>
+          </div>
+          <p></p>
+          <div class="row-actions" role="tablist">
+            <button role="tab" id="tabChat" aria-selected="true" aria-controls="messages">Conversation</button>
+            <button role="tab" id="tabTimeline" aria-selected="false" aria-controls="timeline">Shipment timeline</button>
+          </div>
+          <p></p>
+          <div class="bubbles solid" id="messages" role="tabpanel"></div>
+          <div class="solid" id="timeline" role="tabpanel" hidden></div>
+          <form class="reply" id="replyForm" hidden>
+            <input id="replyText" aria-label="Reply as ops" placeholder="Reply as ops" autocomplete="off">
+            <button class="primary">Send</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
 
-async function loadList() {
-  const data = await api('conversations');
-  const m = data.metrics;
-  const cards = [['Contacted', m.contacted], ['Resolved', m.resolved], ['Rescued %', m.rescuedPercent],
-    ['Median min to resolve', m.medianMinutesToResolve ?? '-'], ['₹ per rescue (est.)', m.costPerRescuedInr ?? '-'], ['LLM calls', m.llmCalls]];
-  $('metrics').replaceChildren(...cards.map(([label, value]) => {
-    const card = el('div', label, { className: 'card' });
-    card.prepend(el('b', value));
-    return card;
-  }));
-  const rows = data.conversations.filter(c => (!$('status').value || c.status === $('status').value) && (!$('reason').value || c.reason === $('reason').value));
-  $('list').replaceChildren(...rows.map(c => {
-    const tr = document.createElement('tr');
-    tr.append(el('td', c.awb), el('td', c.brand), el('td', c.reason), el('td', c.status + (c.human ? ' (human)' : '')));
-    tr.onclick = () => { selected = c.id; loadDetail(); };
-    return tr;
-  }));
-}
-
-async function loadDetail() {
-  if (!selected || document.activeElement?.id === 'opsText') return;
-  const c = await api('conversations/' + selected);
-  const link = el('a', 'Open customer chat', { href: '/chat/' + c.id, target: '_blank' });
-  const toggle = el('button', c.human ? 'Release to agent' : 'Take over');
-  toggle.onclick = async () => { await api(`conversations/${c.id}/${c.human ? 'release' : 'takeover'}`, {}); loadDetail(); };
-  const parts = [el('h3', `${c.awb} · ${c.status} · ${c.customerName} ${c.phoneMasked}`), link, ' ', toggle];
-  if (c.human) {
-    const input = el('input', '', { id: 'opsText', placeholder: 'Reply as ops' });
-    const send = el('button', 'Send');
-    send.onclick = async () => { await api(`conversations/${c.id}/message`, { text: input.value }); input.blur(); input.value = ''; loadDetail(); };
-    parts.push(el('div', ''), input, send);
-  }
-  parts.push(el('h4', 'Conversation'), ...c.messages.map(m => el('div', `${m.from}: ${m.text}`, { className: 'row' })));
-  parts.push(el('h4', 'Timeline'), ...c.timeline.map(t => el('div', `${new Date(t.at).toLocaleString()}  ${t.type}: ${t.detail}`, { className: 'row' })));
-  $('detail').replaceChildren(...parts);
-}
-
-$('demo').onclick = async () => { const d = await api('start', { reason: $('demoReason').value, language: $('demoLanguage').value }); selected = d.id; await loadList(); loadDetail(); };
-$('sweep').onclick = async () => { await api('sweep', {}); loadList(); };
-$('status').onchange = $('reason').onchange = loadList;
-const tick = () => loadList().then(loadDetail).catch(() => {});
-tick(); setInterval(tick, 5000);
-</script>
+  <section id="brands" class="list solid" hidden aria-label="Brand settings">
+    <table>
+      <thead><tr><th>Brand</th><th>Tone</th><th>Allowed actions</th><th>Languages</th></tr></thead>
+      <tbody id="brandRows"></tbody>
+    </table>
+    <p class="empty">Edit <code>config/brands.json</code> and redeploy to change these.</p>
+  </section>
+</div>
+<script src="/console.js"></script>
+</html>
