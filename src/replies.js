@@ -42,6 +42,10 @@ const T = {
     handoff: () => 'Thank you. A team member will look at this and get back to you.',
     pending: () => 'I have noted this, but could not update the system yet. Our team will confirm it.',
     closed: () => 'This request is already closed. Our team will help if anything else is needed.',
+    identity: (v) => `I am the automated delivery assistant for your ${v.brand} order ${v.awb}. I will never ask for an OTP, PIN or password.`,
+    disputed: () => 'Sorry about that. Which day (today to 3 days ahead, not Sunday) and slot (morning, afternoon, evening) should we try again?',
+    amount: (v) => `The cash on delivery amount is Rs ${v.amount}.`,
+    ask_next: () => 'When should we deliver? Tell us a day and slot, or say cancel.',
     reminder: () => 'Reminder: your parcel is waiting. Please reply so we can deliver it.',
   },
   hinglish: {
@@ -77,6 +81,10 @@ const T = {
     handoff: () => 'Dhanyavaad. Hamari team ise dekh kar aapse baat karegi.',
     pending: () => 'Note kar liya hai, par system abhi update nahi hua. Team confirm karegi.',
     closed: () => 'Yeh request band ho chuki hai. Kuch aur ho toh team madad karegi.',
+    identity: (v) => `Main aapke ${v.brand} order ${v.awb} ka automated delivery assistant hoon. Hum kabhi OTP, PIN ya password nahi maangte.`,
+    disputed: () => 'Iske liye maafi. Kis din (aaj se 3 din tak, Sunday nahi) aur kis time (subah, dopahar, shaam) dobara aayein?',
+    amount: (v) => `Cash on delivery amount Rs ${v.amount} hai.`,
+    ask_next: () => 'Delivery kab karein? Din aur time bataiye, ya cancel likhiye.',
     reminder: () => 'Reminder: aapka parcel ruka hua hai. Delivery ke liye reply karein.',
   },
   hi: {
@@ -112,6 +120,10 @@ const T = {
     handoff: () => 'धन्यवाद। हमारी टीम इसे देखकर आपसे बात करेगी।',
     pending: () => 'नोट कर लिया है, पर सिस्टम अभी अपडेट नहीं हुआ। टीम पुष्टि करेगी।',
     closed: () => 'यह अनुरोध बंद हो चुका है। कुछ और हो तो टीम मदद करेगी।',
+    identity: (v) => `मैं आपके ${v.brand} ऑर्डर ${v.awb} का स्वचालित डिलीवरी सहायक हूँ। हम कभी OTP, PIN या पासवर्ड नहीं माँगते।`,
+    disputed: () => 'इसके लिए माफ़ी। किस दिन (आज से 3 दिन तक, रविवार नहीं) और किस समय (सुबह, दोपहर, शाम) दोबारा आएँ?',
+    amount: (v) => `कैश ऑन डिलीवरी राशि ₹${v.amount} है।`,
+    ask_next: () => 'डिलीवरी कब करें? दिन और समय बताइए, या रद्द लिखिए।',
     reminder: () => 'याद दिला दें: आपका पार्सल रुका हुआ है। डिलीवरी के लिए जवाब दें।',
   },
   ta: {
@@ -147,6 +159,10 @@ const T = {
     handoff: () => 'நன்றி. எங்கள் குழு இதைப் பார்த்து உங்களைத் தொடர்பு கொள்ளும்.',
     pending: () => 'குறித்துக் கொண்டேன், ஆனால் இன்னும் பதிவாகவில்லை. எங்கள் குழு உறுதி செய்யும்.',
     closed: () => 'இந்தக் கோரிக்கை முடிந்துவிட்டது. வேறு உதவி தேவையெனில் குழு உதவும்.',
+    identity: (v) => `நான் உங்கள் ${v.brand} ஆர்டர் ${v.awb}-க்கான தானியங்கி டெலிவரி உதவியாளர். OTP, PIN அல்லது கடவுச்சொல்லை நாங்கள் ஒருபோதும் கேட்கமாட்டோம்.`,
+    disputed: () => 'அதற்கு மன்னிக்கவும். எந்த நாள் (இன்று முதல் 3 நாட்களுக்குள், ஞாயிறு அல்ல), எந்த நேரம் (காலை, மதியம், மாலை) மீண்டும் வர வேண்டும்?',
+    amount: (v) => `டெலிவரியில் செலுத்த வேண்டிய தொகை ₹${v.amount}.`,
+    ask_next: () => 'எப்போது டெலிவரி செய்ய வேண்டும்? நாள், நேரம் சொல்லுங்கள், அல்லது ரத்து என்று எழுதுங்கள்.',
     reminder: () => 'நினைவூட்டல்: உங்கள் பார்சல் காத்திருக்கிறது. டெலிவரிக்கு பதில் அனுப்புங்கள்.',
   },
 };

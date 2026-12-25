@@ -6,19 +6,22 @@ import { createHash, randomUUID } from 'node:crypto';
 import { brandConfig, config } from './config.js';
 import { classify } from './llm.js';
 import * as nlu from './nlu.js';
-import { log, maskPhone } from './pii.js';
+import { log, maskPhone, redactPhones } from './pii.js';
 import { reply } from './replies.js';
 import { TmsClient, TmsError } from './tms.js';
 
 const FINAL = ['resolved', 'rto', 'opted_out', 'closed'];
 // Opt-outs are scoped to the TMS account, so one sandbox tenant cannot silence another.
-const phoneHash = (phone, account) => createHash('sha256').update(`${account}:${phone}`).digest('hex');
+const sha = (value) => createHash('sha256').update(value).digest('hex');
+const phoneHash = (phone, account) => sha(`${account}:${phone}`);
+// A fingerprint is saved with each conversation instead of the API key itself.
+const fingerprint = (apiKey) => sha(`account:${apiKey}`).slice(0, 16);
 
 export class Agent {
   constructor(store, { baseUrl = config.tmsBaseUrl, clock = () => new Date(), tmsOptions = {} } = {}) {
     Object.assign(this, { store, baseUrl, clock, tmsOptions });
     this.clients = new Map(); // one client, and so one rate limiter, per API key
-    this.keys = new Map(); // conversation id -> API key; never saved to the database
+    this.keys = new Map(); // account fingerprint -> API key; memory only, never saved
     this.locks = new Map();
   }
 
@@ -34,8 +37,11 @@ export class Agent {
     return this.clients.get(apiKey);
   }
 
-  tms(conversation) {
-    return this.client(this.keys.get(conversation.id) || config.tmsApiKey);
+  // After a restart the key of a test-hook account is gone. Refuse rather than use another account's key.
+  tms(c) {
+    const own = c.account === fingerprint(config.tmsApiKey) ? config.tmsApiKey : this.keys.get(c.account);
+    if (own === undefined) throw new TmsError(403, 'KEY_UNAVAILABLE', 'API key for this account is not loaded');
+    return this.client(own);
   }
 
   // Messages for one conversation are handled strictly one after another.
@@ -71,6 +77,7 @@ export class Agent {
       city: ndr.address.city,
       customerName: ndr.customer.name,
       phoneMasked: maskPhone(ndr.customer.phone),
+      account: fingerprint(apiKey || config.tmsApiKey),
       phoneHash: phoneHash(ndr.customer.phone, apiKey || config.tmsApiKey),
       language: brand.languages.includes(preferred) ? preferred : 'en',
       status: 'awaiting_reply',
@@ -84,7 +91,7 @@ export class Agent {
       timeline: [],
       usage: { calls: 0, inputTokens: 0, outputTokens: 0 },
     };
-    if (apiKey) this.keys.set(c.id, apiKey);
+    if (apiKey) this.keys.set(c.account, apiKey);
     this.event(c, 'ndr_received', `${ndr.reason_code}: ${ndr.courier_remark}`);
     if (this.store.optOuts.has(c.phoneHash)) {
       c.status = 'opted_out';
@@ -106,9 +113,11 @@ export class Agent {
     return this.locked(id, async () => {
       const c = this.store.get(id);
       if (!c) return null;
-      c.messages.push({ from: 'customer', text, at: this.clock().toISOString() });
-      this.event(c, 'customer_message', text);
-      const messages = await this.decide(c, text.trim().replace(/’/g, "'"));
+      const clean = redactPhones(nlu.normalize(text.trim()));
+      c.lastCustomerAt = this.clock().toISOString();
+      c.messages.push({ from: 'customer', text: redactPhones(text), at: c.lastCustomerAt });
+      this.event(c, 'customer_message', redactPhones(text));
+      const messages = await this.decide(c, clean);
       if (messages.length) c.lastAgentAt = this.clock().toISOString();
       await this.store.save(c);
       return messages;
@@ -120,22 +129,35 @@ export class Agent {
     if (nlu.isStop(text)) return this.optOut(c);
     if (c.status === 'opted_out') return []; // never message an opted-out customer again
     if (c.human) return []; // a person is handling this chat
-    if (FINAL.includes(c.status) || c.status === 'handoff') return [this.say(c, 'closed')];
+    if (FINAL.includes(c.status) || c.status === 'handoff') return this.afterClose(c, text);
     if (c.status === 'no_reply') c.status = 'awaiting_reply'; // a late reply is still useful
 
     if (c.status === 'awaiting_confirm') {
       if (this.isPlainYes(c, text)) return this.execute(c);
       if (nlu.isNo(text)) {
         c.pending = null;
-        c.draft = {};
         c.status = 'awaiting_reply';
         // "no, tomorrow evening" carries the correction in the same message
-        if (text.split(/\s+/).length < 3) return [this.say(c, 'retry')];
+        if (text.split(/\s+/).length < 2) {
+          c.draft = {};
+          return [this.say(c, 'retry')];
+        }
       }
     }
 
     const found = await this.understand(c, text);
     switch (found.intent) {
+      case 'identity':
+        return [this.say(c, 'identity', { brand: c.brand, awb: c.awb }, ` ${this.resume(c)}`)];
+      case 'amount':
+        return [this.say(c, 'amount', { amount: c.amount }, ` ${this.resume(c)}`)];
+      case 'disputed':
+        this.event(c, 'attempt_disputed', 'customer says they did not refuse or nobody came');
+        c.pending = null;
+        c.status = 'awaiting_reply';
+        return [this.say(c, 'disputed')];
+      case 'handoff':
+        return [this.handoff(c, found.why)];
       case 'abuse':
         c.status = 'closed';
         this.event(c, 'closed', 'abusive message; ended politely, no TMS write');
@@ -154,17 +176,41 @@ export class Agent {
         return [this.schedule(c, found)];
       default:
         c.unclear = (c.unclear || 0) + 1;
-        if (c.unclear >= 3) {
-          c.status = 'handoff';
-          this.event(c, 'handoff', 'could not understand the customer three times');
-          return [this.say(c, 'handoff')];
-        }
+        if (c.unclear >= 3) return [this.handoff(c, 'could not understand the customer three times')];
         return [this.say(c, c.status === 'awaiting_confirm' ? `confirm_${c.pending.action}` : 'clarify', c.pending?.values)];
     }
   }
 
+  handoff(c, why) {
+    c.status = 'handoff';
+    c.handoffReason = why;
+    c.pending = null;
+    this.event(c, 'handoff', why);
+    return this.say(c, 'handoff');
+  }
+
+  // The question still open, repeated after answering "who are you" or "what is the amount".
+  resume(c) {
+    if (c.status === 'awaiting_confirm') return reply(c.language, `confirm_${c.pending.action}`, c.pending.values);
+    return reply(c.language, 'ask_next');
+  }
+
+  // A change asked for after we finished is never written by the agent: it goes to a person.
+  afterClose(c, text) {
+    const change = nlu.parseDayOffset(text, this.today()) !== null || nlu.parseSlot(text) || nlu.wantsReturn(text)
+      || nlu.wantsPrepaid(text) || nlu.parseAddress(text).pincode || nlu.asksForHuman(text) || nlu.reportsProblem(text);
+    if (change && c.status !== 'closed') {
+      if (c.retryWrite) Object.assign(c, { retryWrite: false, pending: null }); // do not apply the old choice
+      c.attention = 'asked for a change after the request was closed';
+      this.event(c, 'attention', c.attention);
+      return [this.say(c, 'handoff')];
+    }
+    return [this.say(c, c.status === 'handoff' ? 'handoff' : 'closed')];
+  }
+
   // "haan, lekin shaam ko" or "ok cancel it" is a correction, not a confirmation.
   isPlainYes(c, text) {
+    if (nlu.isThumbsUp(text)) return true;
     if (!nlu.isYes(text) || nlu.hedges(text) || nlu.wantsReturn(text)) return false;
     const { action, payload } = c.pending;
     const day = nlu.parseDayOffset(text, this.today());
@@ -187,25 +233,35 @@ export class Agent {
     const slot = nlu.parseSlot(text);
     const other = dayOffset !== null || slot || nlu.isOffTopic(text) || nlu.isAbusive(text) || nlu.isYes(text) || nlu.isNo(text);
     // While an address is half collected, a new pincode or a short answer (the landmark) belongs to it.
-    const completing = c.draft.line1 && (address.pincode || address.landmark || (!c.draft.landmark && !other && text.length >= 3));
+    const completing = c.draft.line1 && (address.pincode || address.landmark
+      || (!c.draft.landmark && !other && !nlu.asksWhoWeAre(text) && !nlu.asksForHuman(text) && text.length >= 3));
     // A digit alone is not an address: "come at 5 tomorrow" has one too.
     const addressLine = address.line1 && (address.pincode || nlu.hasStreetWords(text)
       || (c.reason === 'ADDRESS_ISSUE' && dayOffset === null && !slot));
-    const addressLike = addressLine || completing
+    const addressLike = addressLine || completing || nlu.isBarePincode(text)
       || (address.pincode && (c.reason === 'ADDRESS_ISSUE' || /pin|,/i.test(text)));
+    const hasTime = dayOffset !== null || slot;
+    if (nlu.asksWhoWeAre(text) && !hasTime) return { intent: 'identity' };
     if (nlu.asksForPromise(text)) return { intent: 'promise_request' };
     // A full address wins over words inside it (for example a shop name containing "cancel").
     if (address.line1 && address.pincode) return { intent: 'address' };
+    const problem = nlu.reportsProblem(text);
+    if (problem) return { intent: 'handoff', why: problem };
+    if (nlu.asksForHuman(text) && !hasTime) return { intent: 'handoff', why: 'asked to speak to a person' };
     // "not tomorrow, don't cancel, come Saturday evening" names a day and a slot: they still want it.
-    if (nlu.wantsReturn(text) && !(dayOffset !== null && slot)) return { intent: 'rto' };
+    if (nlu.wantsReturn(nlu.withoutDispute(text)) && !(dayOffset !== null && slot)) return { intent: 'rto' };
     if (nlu.wantsPrepaid(text)) return { intent: 'prepaid' };
     if (addressLike) return { intent: 'address' };
+    if (nlu.asksAmount(text) && !hasTime) return { intent: 'amount' };
+    if (nlu.disputesAttempt(text) && !hasTime) return { intent: 'disputed' };
     if (nlu.isOffTopic(text) && !slot) return { intent: 'off_topic' };
     if (dayOffset !== null || slot) return { intent: 'reattempt', dayOffset, slot };
     if (nlu.isAbusive(text)) return { intent: 'abuse' };
     // "I will not be home tomorrow" rules a day out: ask which day does work.
     if (nlu.mentionsDay(text)) return { intent: 'reattempt', dayOffset: null, slot: null };
     if (nlu.isYes(text) && c.status === 'awaiting_reply') return { intent: 'reattempt', dayOffset: null, slot: null };
+    // Legal: while an address is being collected, nothing is sent to the LLM.
+    if (c.reason === 'ADDRESS_ISSUE' || c.draft.line1) return { intent: 'unknown' };
     const guess = await classify(text, { today: this.today(), names: [c.customerName] }, c.usage);
     if (guess && guess.intent !== 'unclear') {
       return { intent: guess.intent, dayOffset: guess.day_offset ?? null, slot: guess.slot ?? null };
@@ -214,11 +270,7 @@ export class Agent {
   }
 
   propose(c, action, payload, values = {}) {
-    if (!brandConfig(c.brand).allowedActions.includes(action)) {
-      c.status = 'handoff';
-      this.event(c, 'handoff', `brand does not allow ${action}`);
-      return this.say(c, 'handoff');
-    }
+    if (!brandConfig(c.brand).allowedActions.includes(action)) return this.handoff(c, `brand does not allow ${action}`);
     c.pending = { action, payload, values };
     c.status = 'awaiting_confirm';
     c.unclear = 0;
@@ -274,8 +326,16 @@ export class Agent {
     return [this.propose(c, 'address_update', payload, { address: `${line1}, ${landmark}, ${c.city} ${pincode}` })];
   }
 
-  async execute(c) {
+  // One write at a time per shipment, even if two conversations exist for it.
+  execute(c) {
+    return this.locked(`shipment:${c.account}:${c.awb}`, () => this.writeBack(c));
+  }
+
+  async writeBack(c) {
     const { action, payload, values } = c.pending;
+    // Saved before writing: if the process dies now, the sweep finishes the write after restart.
+    c.writing = true;
+    await this.store.save(c);
     try {
       const shipment = await this.tms(c).getShipment(c.awb);
       if (shipment.opted_out) {
@@ -287,14 +347,12 @@ export class Agent {
       const booked = shipment.next_attempt;
       const clash = shipment.status === 'RTO_CONFIRMED' && action !== 'rto';
       if (action === 'reattempt' && booked && (booked.date !== payload.date || booked.slot !== payload.slot)) {
-        c.status = 'handoff';
-        this.event(c, 'handoff', `already booked for ${booked.date} ${booked.slot}; not booking twice`);
-        return [this.say(c, 'handoff')];
+        c.retryWrite = false;
+        return [this.handoff(c, `already booked for ${booked.date} ${booked.slot}; not booking twice`)];
       }
       if (clash) {
-        c.status = 'handoff';
-        this.event(c, 'handoff', 'shipment is already marked for return');
-        return [this.say(c, 'handoff')];
+        c.retryWrite = false;
+        return [this.handoff(c, 'shipment is already marked for return')];
       }
       const done = (action === 'reattempt' && booked) || (action === 'rto' && shipment.status === 'RTO_CONFIRMED');
       const result = done ? shipment : await this.tms(c).write(c.awb, c.ndrId, action, payload);
@@ -305,14 +363,16 @@ export class Agent {
       this.event(c, 'tms_write_failed', `${action}: ${error.message}`);
       log('tms.write_failed', { awb: c.awb, action, status: error.status, code: error.code });
       if (error.status >= 400 && error.status < 500 && error.status !== 429) {
-        c.status = 'handoff';
-        return [this.say(c, 'handoff')];
+        c.retryWrite = false;
+        return [this.handoff(c, `TMS refused the ${action}: ${error.message}`)];
       }
       // TMS is down: keep the intent and let the scheduler retry with the same idempotency key.
       c.status = 'handoff';
       const alreadyTold = c.retryWrite;
       c.retryWrite = true;
       return alreadyTold ? [] : [this.say(c, 'pending')];
+    } finally {
+      c.writing = false;
     }
   }
 
@@ -332,12 +392,14 @@ export class Agent {
     c.retryWrite = false;
     await this.store.addOptOut(c.phoneHash);
     if (already) return [];
+    c.retryOptOut = true; // saved first, so a restart cannot lose the opt-out
+    await this.store.save(c);
     try {
       await this.tms(c).write(c.awb, c.ndrId, 'opt_out', {});
       this.event(c, 'tms_write', 'opt_out');
+      c.retryOptOut = false;
     } catch (error) {
       this.event(c, 'tms_write_failed', `opt_out: ${error.message}`);
-      c.retryOptOut = true;
     }
     return [this.say(c, 'opted_out')];
   }
@@ -352,11 +414,11 @@ export class Agent {
           this.event(c, 'tms_write', 'opt_out (retry)');
           await this.store.save(c);
         }
-        if (c.retryWrite && c.pending) {
+        if ((c.retryWrite || c.writing) && c.pending && !c.human) {
           const messages = await this.execute(c);
           if (messages.length) await this.store.save(c);
         }
-        const waiting = ['awaiting_reply', 'awaiting_confirm'].includes(c.status) && !c.human;
+        const waiting = ['awaiting_reply', 'awaiting_confirm'].includes(c.status) && !c.human && !c.writing;
         if (waiting && this.clock() - new Date(c.lastAgentAt) >= config.reminderAfterMs) {
           if (c.reminded) {
             c.status = 'no_reply';
