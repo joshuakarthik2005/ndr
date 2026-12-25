@@ -3,7 +3,7 @@ services:
     name: ndr-rescue
     runtime: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /health
     envVars:
@@ -11,11 +11,15 @@ services:
         value: "22"
       - key: ENABLE_EVAL_HOOKS
         value: "1"
+      - key: AUTO_START_LIMIT
+        value: "20"
+      - key: POLL_SECONDS
+        value: "600"
       - key: TMS_API_KEY
         sync: false
       - key: OPS_PASSWORD
         sync: false
-      - key: GEMINI_API_KEY
-        sync: false
       - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
         sync: false
