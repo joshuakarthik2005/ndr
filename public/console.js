@@ -140,6 +140,12 @@ async function loadDetail() {
   $('why').textContent = `Needs attention: ${c.attentionReason}`;
   $('takeover').hidden = !c.human;
   $('handled').hidden = !c.attentionReason;
+  $('reset').hidden = !(c.demo && c.status === 'opted_out');
+  $('reset').onclick = act(async () => {
+    await api(`conversations/${id}/reset-test-customer`, {});
+    await refresh();
+    fail('Test customer reset. Create a new test NDR.');
+  });
   $('toggle').textContent = c.human ? 'Release to agent' : 'Take over';
   $('toggle').onclick = act(async () => { await api(`conversations/${id}/${c.human ? 'release' : 'takeover'}`, {}); await refresh(); });
   $('open').href = `/chat/${id}`;
@@ -251,9 +257,10 @@ $('replyForm').onsubmit = act(async () => {
 $('demo').onclick = act(async () => {
   $('demo').disabled = true;
   try {
-    const { id } = await api('start', { reason: $('demoReason').value, language: $('demoLanguage').value });
+    const { id, optedOut } = await api('start', { reason: $('demoReason').value, language: $('demoLanguage').value });
     await loadList();
     await select(id);
+    if (optedOut) fail('No message sent: the sandbox test customer replied STOP earlier. Press “Reset test customer” to test again.');
   } finally {
     $('demo').disabled = false;
   }
@@ -267,4 +274,4 @@ $('theme').onclick = () => {
 document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
 if (password) start().catch((error) => showLogin(error.message)); else showLogin();
-setInterval(() => { if (!$('app').hidden) refresh().then(() => fail(''), (error) => fail(`${error.message}. Retrying…`)); }, 5000);
+setInterval(() => { if (!$('app').hidden) refresh().catch((error) => fail(`${error.message}. Retrying…`)); }, 5000);

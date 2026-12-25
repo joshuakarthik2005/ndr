@@ -206,8 +206,20 @@ export function createApp(agent, options = config) {
       const ndr = await tms.request('POST', '/v1/sandbox/ndr', {
         body: { reason_code: reason, language, customer_name: 'Demo Customer' },
       });
-      const { conversation } = await agent.start(ndr);
-      return [200, { id: conversation.id }];
+      const { conversation, messages } = await agent.start(ndr);
+      conversation.demo = true;
+      await store.save(conversation);
+      return [200, { id: conversation.id, optedOut: messages.length === 0 }];
+    }, true],
+    // Every sandbox test order has the same phone number, so one STOP would silence all later test NDRs.
+    // This works only for chats created by the test button above, never for a real customer.
+    ['POST', /^\/api\/ops\/conversations\/([\w-]+)\/reset-test-customer$/, async (req, id) => {
+      const c = store.get(id);
+      if (!c?.demo) return [409, { error: 'only for test chats' }];
+      await store.removeOptOut(c.phoneHash);
+      agent.event(c, 'test_opt_out_reset', 'ops console reset the sandbox test customer');
+      await store.save(c);
+      return [200, { ok: true }];
     }, true],
     ['POST', /^\/api\/ops\/sweep$/, async () => {
       await agent.sweep();

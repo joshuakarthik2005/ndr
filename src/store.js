@@ -65,6 +65,13 @@ export class Store {
     await this.put(`optout:${hash}`, {});
   }
 
+  // Only used to reset the sandbox's test customer (see server.js).
+  async removeOptOut(hash) {
+    this.optOuts.delete(hash);
+    if (this.db) await this.db.query('DELETE FROM docs WHERE id = $1', [`optout:${hash}`]);
+    else await this.put(`optout:${hash}`, {});
+  }
+
   get(id) {
     return this.conversations.get(id);
   }
