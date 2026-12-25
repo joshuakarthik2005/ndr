@@ -1,0 +1,9 @@
+{
+  "default": {
+    "tone": "friendly",
+    "allowedActions": ["reattempt", "address_update", "prepaid", "rto"],
+    "languages": ["en", "hinglish", "hi", "ta"]
+  },
+  "boAt": { "tone": "casual" },
+  "Wakefit": { "tone": "formal" }
+}
