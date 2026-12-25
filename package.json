@@ -2,12 +2,17 @@
   "name": "ndr-rescue",
   "version": "1.0.0",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.js",
     "mock": "node mock/tms.js",
     "test": "node --test",
-    "eval": "node eval/run.js"
+    "eval": "node eval/run.js",
+    "holdout": "node eval/holdout.js"
   },
-  "dependencies": { "pg": "^8.13.0" }
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
 }
