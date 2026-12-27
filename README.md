@@ -59,7 +59,8 @@ Enabled with `ENABLE_EVAL_HOOKS=1`:
 - Both test hooks, with English, Hindi, Tamil and Hinglish chats. Each TMS shipment showed `REATTEMPT_SCHEDULED` with the confirmed date and slot. Hook replies took 0.3 to 1.9 s, one conversation at a time.
 - Console: sign in, New test NDR, full chat, human takeover (the agent stayed silent), STOP, test customer reset.
 - Found and fixed there: `HEAD /health` returned 404 to the uptime monitor; the everyday Tamil yes `ஆமா` did not confirm.
-- Not checked live: address change, prepaid, return to seller, injected failures and 429 (run from a local app against the real sandbox, see `docs/sandbox-evidence.md`), and behaviour across a restart.
+- Through the test hooks: an address change where pincode 999999 was refused and 411045 accepted (`ADDRESS_UPDATED`), a switch to prepaid (`PAYMENT_LINK_SENT`) and a return to seller (`RTO_CONFIRMED`).
+- Not checked live: injected failures and 429 (run from a local app against the real sandbox, see `docs/sandbox-evidence.md`), and behaviour across a restart.
 
 Free-plan risk: Render gives 750 free instance hours a month to the whole workspace and an always-on service uses about 744 in a 31-day month.
 
@@ -75,6 +76,7 @@ About INR 0.25 on the sample set: an assumed INR 0.15 per chat conversation and 
 
 ## Known limits
 - One server instance only.
+- An address change keeps the old city name in the confirmation even when the new pincode is in another city (seen live: "Mumbai 411045").
 - The poller and webhook open at most `AUTO_START_LIMIT` (20) conversations: a demo cap. Meeting the 30-minute target for a real rollout needs it raised and a higher TMS rate limit.
 - After a restart, unfinished test-hook chats are handed to the desk (their API key is not stored).
 - A change after booking is handed to the desk.
