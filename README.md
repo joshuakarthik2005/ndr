@@ -30,8 +30,8 @@ node eval/sandbox-run.js  # real sandbox; rewrites docs/sandbox-evidence.md
 `PUBLIC_URL` is not needed on Render (`RENDER_EXTERNAL_URL` is used). Without `DATABASE_URL`, chats and opt-outs are lost on every restart.
 
 ## Reviewer login
-Live link: _not deployed yet_
-Ops password: _set at deployment; write it here before submitting_ (a shared demo password, not a secret you use elsewhere).
+Live link: https://ndr-rescue-u1mg.onrender.com
+Ops password: `PoiKAKipL0l6` (a demo password for reviewers, used nowhere else; the data is sandbox data).
 
 ## Test hooks
 Enabled with `ENABLE_EVAL_HOOKS=1`:
@@ -51,8 +51,17 @@ Enabled with `ENABLE_EVAL_HOOKS=1`:
 | Bonus: pincode serviceability check | Done. Try an address problem with pincode 999999 |
 | Bonus: Hindi and Tamil script replies | Done. Pick the language under Test tools |
 | Bonus: voice call | Not built |
-| Live deployment | **Not done** |
+| Live deployment | Done: Render free plan with Neon Postgres; UptimeRobot checks `/health` every 5 minutes |
 | Gemini fallback with a real key | **Not tested** (stubbed tests only; `eval/llm-check.js`) |
+
+## Checked on the live app, 27 Dec
+- `/health` returns `"storage":"postgres"`.
+- Both test hooks, with English, Hindi, Tamil and Hinglish chats. Each TMS shipment showed `REATTEMPT_SCHEDULED` with the confirmed date and slot. Hook replies took 0.3 to 1.9 s, one conversation at a time.
+- Console: sign in, New test NDR, full chat, human takeover (the agent stayed silent), STOP, test customer reset.
+- Found and fixed there: `HEAD /health` returned 404 to the uptime monitor; the everyday Tamil yes `ஆமா` did not confirm.
+- Not checked live: address change, prepaid, return to seller, injected failures and 429 (run from a local app against the real sandbox, see `docs/sandbox-evidence.md`), and behaviour across a restart.
+
+Free-plan risk: Render gives 750 free instance hours a month to the whole workspace and an always-on service uses about 744 in a 31-day month.
 
 ## Eval
 - `npm run eval`: 300/300. The rules were written while looking at these samples, so it is a regression check.
@@ -77,5 +86,7 @@ About INR 0.25 on the sample set: an assumed INR 0.15 per chat conversation and 
 |---|---|---|
 | 24 Dec | Claude | Explored the sandbox; wrote the first version of the code, tests and documents |
 | 25 Dec | Claude Code (Sonnet 5.6) | Fixed conversation failures; wrote the holdout set and runner; restart and write recovery; polling, rate limits, security headers; redesigned console and chat; real-sandbox evidence run; updated documents and wrote the walkthrough |
+
+| 27 Dec | Claude Code (Sonnet 5.6) | Guided and partly drove the deployment in the browser (sign-ins and keys entered by the owner); ran the live checks; fixed the two faults they found; updated this file |
 
 Keep this table up to date with your own changes.
