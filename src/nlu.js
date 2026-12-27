@@ -64,7 +64,7 @@ export const isOffTopic = (text) => has(text, OFFTOPIC);
 
 // --- Yes and no ---
 
-const YES = /^\s*(yes+|yeah|yep|yup|ya|y|k|correct|confirm|confirmed|ok|okay|sure|right|haan|haa|ha|han|ji|sahi|theek|thik|aama|aamaa|seri|sari|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)(?![a-z])/i;
+const YES = /^\s*(yes+|yeah|yep|yup|ya|y|k|correct|confirm|confirmed|ok|okay|sure|right|haan|haa|ha|han|ji|sahi|theek|thik|aama|aamaa|seri|sari|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமா)(?![a-z])/i;
 const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|illa|illai|👎|नहीं|गलत|இல்லை|தவறு)(?![a-z])/iu;
 
 export const isYes = (text) => has(text, YES) && !NO.test(text);

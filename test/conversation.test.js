@@ -95,3 +95,10 @@ test('phone numbers typed by the customer are not stored', async () => {
   await say('call on 98765 43210');
   assert.doesNotMatch(JSON.stringify([c.messages, c.timeline]), /98765/);
 });
+
+test('everyday Tamil "ஆமா" confirms', async () => {
+  const { c, say } = await t.start();
+  await say('நாளை மாலை');
+  await say('ஆமா');
+  assert.equal(c.status, 'resolved');
+});
