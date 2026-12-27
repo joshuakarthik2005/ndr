@@ -234,8 +234,10 @@ export function createApp(agent, options = config) {
       if (asset) return send(res, 200, await page(pathname.slice(1)), asset);
       if (req.method === 'GET' && (pathname === '/' || pathname === '/console')) return send(res, 200, await page('console.html'), 'text/html');
       if (req.method === 'GET' && pathname.startsWith('/chat/')) return send(res, 200, await page('chat.html'), 'text/html');
+      // Uptime monitors send HEAD. Answer it like GET; Node leaves out the body.
+      const verb = req.method === 'HEAD' ? 'GET' : req.method;
       for (const [method, pattern, handler, needsOps] of routes) {
-        const match = req.method === method && pathname.match(pattern);
+        const match = verb === method && pathname.match(pattern);
         if (!match) continue;
         if (needsOps && !(options.opsPassword && same(req.headers['x-ops-password'] || '', options.opsPassword))) {
           // Only wrong guesses count against the limit.

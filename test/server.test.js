@@ -83,3 +83,8 @@ test('background reads leave room for live chats', async () => {
   assert.equal(blocked, true);
   await limiter.take(); // a live request still goes through
 });
+
+test('a HEAD health check from an uptime monitor succeeds', async () => {
+  const res = await fetch(`${url}/health`, { method: 'HEAD' });
+  assert.equal(res.status, 200);
+});
